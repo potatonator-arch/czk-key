@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CZK Key Generator</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background: #09090f;
+    color: white;
+    font-family: Arial, sans-serif;
+}
+
+.container {
+    width: 90%;
+    max-width: 420px;
+    padding: 35px;
+    text-align: center;
+    background: #14141f;
+    border: 1px solid #29293b;
+    border-radius: 16px;
+    box-shadow: 0 15px 50px #0008;
+}
+
+h1 {
+    margin: 0 0 10px;
+    font-size: 30px;
+}
+
+.subtitle {
+    color: #85859a;
+    font-size: 14px;
+    margin-bottom: 30px;
+}
+
+.key {
+    padding: 17px 10px;
+    background: #0b0b13;
+    border: 1px solid #34344b;
+    border-radius: 9px;
+    font-family: monospace;
+    font-size: 17px;
+    letter-spacing: 1px;
+    overflow-wrap: anywhere;
+    min-height: 54px;
+}
+
+.key.hidden {
+    display: none;
+}
+
+button {
+    width: 100%;
+    margin-top: 15px;
+    padding: 13px;
+    background: #7655ff;
+    color: white;
+    border: none;
+    border-radius: 8px;
+    font-size: 15px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+button:hover {
+    background: #6240e8;
+}
+
+button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+button.hidden {
+    display: none;
+}
+
+#status {
+    margin-top: 15px;
+    font-size: 13px;
+    color: #85859a;
+}
+
+#status.error {
+    color: #ff6b6b;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+    <h1>CZK Generator</h1>
+    <div class="subtitle" id="subtitle">Complete the verification to receive your license key.</div>
+
+    <div class="key hidden" id="key"></div>
+
+    <button id="getKey">Get Your Key</button>
+    <button id="copy" class="hidden" disabled>Copy Key</button>
+
+    <div id="status"></div>
+</div>
+
+<script>
+// Cloudflare Worker that verifies the Work.ink token and issues the key.
+const WORKER_URL = "https://czk-license-server.jaidolly-kapoor.workers.dev";
+
+// Paste your final Work.ink link here once it is created.
+const WORKINK_LINK = "YOUR_WORKINK_LINK_HERE";
+
+const subtitleElement = document.getElementById("subtitle");
+const keyElement = document.getElementById("key");
+const getKeyButton = document.getElementById("getKey");
+const copyButton = document.getElementById("copy");
+const statusElement = document.getElementById("status");
+
+let issuedKey = "";
+
+function setStatus(message, isError = false) {
+    statusElement.textContent = message;
+    statusElement.className = isError ? "error" : "";
+}
+
+getKeyButton.addEventListener("click", () => {
+    window.location.href = WORKINK_LINK;
+});
+
+copyButton.addEventListener("click", async () => {
+    try {
+        await navigator.clipboard.writeText(issuedKey);
+        setStatus("Copied to clipboard!");
+    } catch {
+        setStatus("Could not copy the key.", true);
+    }
+});
+
+async function issueKey(token) {
+    subtitleElement.textContent = "Verifying your completion...";
+
+    keyElement.classList.remove("hidden");
+    keyElement.textContent = "Checking your token...";
+
+    getKeyButton.classList.add("hidden");
+    copyButton.classList.add("hidden");
+
+    try {
+        const response = await fetch(WORKER_URL + "/issue", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ token })
+        });
+
+        const data = await response.json().catch(() => ({}));
+
+        if (!response.ok || !data.success || !data.key) {
+            throw new Error(data.error || "Could not verify your completion.");
+        }
+
+        issuedKey = data.key;
+        keyElement.textContent = issuedKey;
+        copyButton.disabled = false;
+        copyButton.classList.remove("hidden");
+
+        subtitleElement.textContent = data.existing
+            ? "Here is your license key again."
+            : "Your license key is ready.";
+
+        setStatus(data.existing
+            ? "This key stays the same every time you open this page."
+            : "Copy this key and keep it safe. It locks to the first PC that uses it.");
+
+    } catch (error) {
+        keyElement.classList.add("hidden");
+        getKeyButton.classList.remove("hidden");
+        subtitleElement.textContent = "Verification needed.";
+
+        // If the link placeholder is still there, the button cannot work yet.
+        if (WORKINK_LINK === "YOUR_WORKINK_LINK_HERE") {
+            getKeyButton.disabled = true;
+        }
+
+        setStatus(error.message, true);
+    }
+}
+
+const params = new URLSearchParams(window.location.search);
+const token = params.get("token");
+
+if (token) {
+    issueKey(token);
+} else {
+    // No token: the visitor must complete Work.ink first.
+    if (WORKINK_LINK === "YOUR_WORKINK_LINK_HERE") {
+        getKeyButton.disabled = true;
+    }
+    setStatus("No verification found. Complete the Work.ink step to get your key.");
+}
+</script>
+
+</body>
+</html>
